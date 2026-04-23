@@ -11,9 +11,10 @@ pygame.init()
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 608
 FPS = 60
-NOTE_SPEED = SCREEN_HEIGHT / 600
 HIT_LINE_Y = SCREEN_HEIGHT - 50
-HIT_WINDOW = 30
+FALL_DURATION = 0.5
+NOTE_SPEED_PER_FRAME = (HIT_LINE_Y + 30) / (FALL_DURATION * FPS)
+HIT_WINDOW = 100
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -31,9 +32,21 @@ PINK = (255, 192, 203)
 
 NOTE_COLORS = [RED, ORANGE, YELLOW, GREEN, CYAN, BLUE, PURPLE]
 
-FONT_LARGE = pygame.font.Font(None, 72)
-FONT_MEDIUM = pygame.font.Font(None, 48)
-FONT_SMALL = pygame.font.Font(None, 36)
+def get_chinese_font(size):
+    font_names = ['simhei', 'microsoftyahei', 'msyh', 'simsun', 'pingfang', 'stkaiti']
+    for name in font_names:
+        try:
+            return pygame.font.SysFont(name, size)
+        except:
+            continue
+    try:
+        return pygame.font.Font(pygame.font.get_default_font(), size)
+    except:
+        return pygame.font.Font(None, size)
+
+FONT_LARGE = get_chinese_font(72)
+FONT_MEDIUM = get_chinese_font(48)
+FONT_SMALL = get_chinese_font(36)
 
 TRACK_COUNT = 7
 TRACK_WIDTH = SCREEN_WIDTH // TRACK_COUNT
@@ -77,8 +90,8 @@ class Note:
         self.hit = False
         self.missed = False
     
-    def update(self, delta_time):
-        self.y += NOTE_SPEED * delta_time
+    def update(self):
+        self.y += NOTE_SPEED_PER_FRAME
     
     def draw(self, surface):
         if self.hit or self.missed:
@@ -104,7 +117,7 @@ class Note:
         if self.hit or self.missed:
             return False
         
-        if self.y > SCREEN_HEIGHT + self.radius:
+        if self.y > HIT_LINE_Y + HIT_WINDOW:
             self.missed = True
             return True
         return False
@@ -211,8 +224,41 @@ def play_game():
     feedback_timer = 0
     
     while running:
+        clock.tick(FPS)
         current_time = (pygame.time.get_ticks() - game_start_time) / 1000.0
-        delta_time = clock.tick(FPS)
+        
+        for note in notes_data:
+            note_id = id(note)
+            if note.time <= current_time and note_id not in notes_spawned:
+                notes_spawned.add(note_id)
+                active_notes.append(note)
+        
+        for note in active_notes:
+            note.update()
+        
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return
+            elif event.type == pygame.KEYDOWN:
+                if pygame.K_1 <= event.key <= pygame.K_7:
+                    track = event.key - pygame.K_1
+                    
+                    for note in active_notes:
+                        if note.track == track and not note.hit and not note.missed:
+                            result = note.check_hit(current_time)
+                            if result == "hit":
+                                score += 1
+                                feedback_texts = [("HIT!", SCREEN_WIDTH // 2, 100, GREEN)]
+                                feedback_timer = 60
+                                break
+        
+        for note in active_notes:
+            if note.check_miss():
+                score -= 1
+                feedback_texts = [("MISS", SCREEN_WIDTH // 2, 100, RED)]
+                feedback_timer = 60
+        
+        active_notes = [n for n in active_notes if not n.hit and not n.missed]
         
         screen.fill(WHITE)
         
@@ -227,39 +273,6 @@ def play_game():
             label = FONT_SMALL.render(key_labels[i], True, BLACK)
             label_rect = label.get_rect(center=(i * TRACK_WIDTH + TRACK_WIDTH // 2, HIT_LINE_Y + 30))
             screen.blit(label, label_rect)
-        
-        for note in notes_data:
-            note_id = id(note)
-            if note.time <= current_time and note_id not in notes_spawned:
-                notes_spawned.add(note_id)
-                active_notes.append(note)
-        
-        for note in active_notes:
-            note.update(delta_time)
-        
-        for note in active_notes:
-            if note.check_miss():
-                score -= 1
-                feedback_texts.append(("MISS", SCREEN_WIDTH // 2, 100, RED))
-                feedback_timer = 60
-        
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                return
-            elif event.type == pygame.KEYDOWN:
-                if pygame.K_1 <= event.key <= pygame.K_7:
-                    track = event.key - pygame.K_1
-                    
-                    for note in active_notes:
-                        if note.track == track and not note.hit and not note.missed:
-                            result = note.check_hit(current_time)
-                            if result == "hit":
-                                score += 1
-                                feedback_texts.append(("HIT!", SCREEN_WIDTH // 2, 100, GREEN))
-                                feedback_timer = 60
-                                break
-        
-        active_notes = [n for n in active_notes if not n.hit and not n.missed]
         
         for note in active_notes:
             note.draw(screen)
